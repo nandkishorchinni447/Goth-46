@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Brain Reactor: Arena Edition</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  :root { --blue: #2563eb; --light-blue: #38bdf8; --red: #ef4444; --dark: #020617; --gold: #fbbf24; }
+  body { margin:0; font-family:'Segoe UI', sans-serif; background:var(--dark); color:white; display:flex; justify-content:center; align-items:center; min-height:100vh; overflow:hidden; transition: 0.5s; }
+  .container { width:90%; max-width:500px; text-align:center; position: relative; z-index: 10; }
+  .hidden { display:none !important; }
+  
+  button { padding:12px 24px; margin:8px; font-size:16px; border:none; border-radius:12px; cursor:pointer; background:var(--blue); color:white; font-weight:bold; transition: 0.2s; }
+  button:hover { background:var(--light-blue); transform: scale(1.05); }
+  button:disabled { background: #1e293b; color: #64748b; cursor: not-allowed; transform: none; }
+  
+  .progress { height:8px; background: rgba(255,255,255,0.1); border-radius:6px; margin:15px 0; overflow: hidden; }
+  .bar { height:100%; width:100%; background:linear-gradient(90deg,var(--light-blue),#60a5fa); transition: width 0.05s linear; }
+  
+  .options { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:15px; }
+  .option-btn { padding:15px; border-radius:12px; background:#1e293b; color:white; font-size:18px; border: 1px solid #334155; }
+  
+  /* Leaderboard Styles */
+  .leader-item { display: flex; justify-content: space-between; padding: 10px; border-bottom: 1px solid #334155; }
+  .filter-btn { padding: 5px 10px; font-size: 12px; margin: 2px; background: #1e293b; }
+  .filter-btn.active { background: var(--light-blue); color: black; }
+
+  /* Effects */
+  .streak-active { box-shadow: 0 0 20px var(--gold); border: 2px solid var(--gold) !important; }
+  .sabotage-glitch { animation: glitch 0.2s infinite; filter: hue-rotate(90deg) blur(1px); }
+  @keyframes glitch { 0%, 100% { transform: translate(0); } 25% { transform: translate(-4px, 4px); } 75% { transform: translate(4px, -4px); } }
+  .shake { animation: shake 0.2s ease-in-out 2; }
+  @keyframes shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+  canvas { position:absolute; top:0; left:0; pointer-events:none; z-index: 1; }
+</style>
+</head>
+<body>
+
+<div class="container" id="homeScreen">
+  <h1 style="font-size:2.5rem; margin-bottom:5px;">🧠 Brain Reactor</h1>
+  <p id="rankSubtext" style="font-weight:bold; letter-spacing:1px;"></p>
+  <button id="soloBtn">Solo: Gain BP</button>
+  <button id="friendBtn" style="background:#10b981;">Local: Friend Mode</button><br>
+  <button id="arenaBtn" disabled>⚔️ Arena (Locked)</button>
+  <button id="leadBtn" style="background:#475569;">📊 Leaderboards</button>
+  <div style="margin-top:15px; color:#64748b;">Brain Points: <span id="bpDisplay">0</span></div>
+</div>
+
+<div class="container hidden" id="leaderboardScreen">
+  <h2 style="color:var(--light-blue)">LEADERBOARDS</h2>
+  <div id="rankFilters" style="margin-bottom:15px;"></div>
+  <div id="leaderboardList" style="background:rgba(255,255,255,0.05); border-radius:12px; min-height:200px; padding:10px;"></div>
+  <button onclick="location.reload()">Back</button>
+</div>
+
+<div class="container hidden" id="gameScreen">
+  <h2 id="headerLabel">STABLE</h2>
+  <div id="soloStats">Score: 0</div>
+  
+  <div id="arenaHeader" class="hidden">
+    <div style="display:flex; gap:10px; align-items:center;">
+      <div style="flex:1; background:#1e293b; height:10px; border-radius:5px; overflow:hidden;"><div id="p1Bar" style="width:0%; height:100%; background:var(--light-blue); transition:0.3s;"></div></div>
+      <div style="color:var(--red); font-weight:bold;">VS</div>
+      <div style="flex:1; background:#1e293b; height:10px; border-radius:5px; overflow:hidden;"><div id="p2Bar" style="width:0%; height:100%; background:var(--red); transition:0.3s;"></div></div>
+    </div>
+  </div>
+
+  <div class="progress"><div class="bar" id="progressBar"></div></div>
+  <div id="taskText" style="font-size:28px; font-weight:bold; margin:20px 0; min-height:80px;"></div>
+  <div class="options" id="optionsBox">
+    <button class="option-btn" id="opt1"></button>
+    <button class="option-btn" id="opt2"></button>
+    <button class="option-btn" id="opt3"></button>
+    <button class="option-btn" id="opt4"></button>
+  </div>
+</div>
+
+<div class="container hidden" id="winnerScreen">
+  <img id="rankLogo" src="" style="width:150px; margin-bottom:10px;">
+  <h1 id="winMsg"></h1>
+  <div id="winStats" style="margin-bottom:20px; color:#94a3b8;"></div>
+  <div id="postBtns">
+    <button onclick="location.reload()">Home</button>
+  </div>
+</div>
+
+<canvas id="particleCanvas"></canvas>
+
+<script>
+// --- DATA ---
+let brainPoints = parseInt(localStorage.getItem('brainPoints')) || 0;
+let mode = "solo", p1Score = 0, p2Score = 0, p1Streak = 0, round = 0, currentAns, timer, taskStart;
+const WIN_TARGET = 200;
+
+const screens = ["homeScreen", "gameScreen", "leaderboardScreen", "winnerScreen", "matchmakingScreen"];
+const getEl = (id) => document.getElementById(id);
+const show = (id) => { document.querySelectorAll('.container').forEach(c => c.classList.add('hidden')); getEl(id).classList.remove('hidden'); };
+
+// --- RANKS ---
+const ranks = [
+  { name: "SPARK", min: 0, color: "#f97316", file: "spark.png" },
+  { name: "SURGE", min: 500, color: "#3b82f6", file: "surge.png" },
+  { name: "FOCUS", min: 1000, color: "#06b6d4", file: "focus.png" },
+  { name: "PHOENIX", min: 1500, color: "#ef4444", file: "phoenix.png" },
+  { name: "SYNAPSE", min: 2000, color: "#d946ef", file: "synapse.png" },
+  { name: "APEX", min: 2500, color: "#eab308", file: "apex.png" },
+  { name: "REACTOR", min: 3000, color: "#a855f7", file: "reactor.png" }
+];
+
+function getRank(pts) { return [...ranks].reverse().find(r => pts >= r.min); }
+
+// --- INIT ---
+function initHome() {
+  getEl('bpDisplay').textContent = brainPoints;
+  const r = getRank(brainPoints);
+  getEl('rankSubtext').textContent = r.name;
+  getEl('rankSubtext').style.color = r.color;
+  getEl('arenaBtn').disabled = brainPoints < 1000;
+}
+initHome();
+
+// --- MODES ---
+getEl('soloBtn').onclick = () => { mode = "solo"; start(); };
+getEl('friendBtn').onclick = () => { mode = "friend"; start(); };
+getEl('arenaBtn').onclick = () => { mode = "arena"; startArena(); };
+
+function start() {
+  show('gameScreen');
+  p1Score = 0; p2Score = 0; round = 0;
+  getEl('arenaHeader').classList.add('hidden');
+  getEl('soloStats').classList.remove('hidden');
+  nextTask();
+}
+
+function startArena() {
+  // Simulate matchmaking
+  show('gameScreen');
+  mode = "arena"; p1Score = 0; p2Score = 0; p1Streak = 0;
+  getEl('arenaHeader').classList.remove('hidden');
+  getEl('soloStats').classList.add('hidden');
+  getEl('headerLabel').textContent = "ARENA 1v1";
+  nextTask();
+}
+
+// --- CORE GAME ---
+function nextTask() {
+  getEl('gameScreen').classList.remove('shake');
+  getEl('taskText').classList.remove('sabotage-glitch');
+  round++;
+  
+  if(mode === "solo") {
+    getEl('headerLabel').textContent = round > 5 ? "⚠️ OVERLOAD" : "STABLE";
+    document.body.classList.toggle('overload', round > 5);
+  } else if(mode === "friend") {
+    getEl('headerLabel').textContent = p1Score >= p2Score ? "PLAYER 1 LEADS" : "PLAYER 2 LEADS";
+  }
+
+  const hard = round > 5 || mode === "arena";
+  const type = Math.floor(Math.random() * 3);
+  let q, ans, opts;
+
+  if(type === 0) {
+    const a = Math.floor(Math.random() * (hard?50:15)) + 2;
+    const b = Math.floor(Math.random() * (hard?50:15)) + 2;
+    q = `${a} + ${b}`; ans = a + b; opts = [ans, ans+2, ans-5, ans+10];
+  } else if(type === 1) {
+    const colors = hard ? ["RED","BLUE","GREEN","PURPLE","GOLD"] : ["RED","BLUE","GREEN"];
+    const t = colors[Math.floor(Math.random()*colors.length)];
+    const c = colors[Math.floor(Math.random()*colors.length)];
+    q = `<span style="color:${c.toLowerCase()}">${t}</span><br>Match?`;
+    ans = (t === c) ? "YES" : "NO"; opts = ["YES","NO"];
+  } else {
+    const arrs = ["⬆️","⬇️","⬅️","➡️"]; ans = arrs[Math.floor(Math.random()*4)];
+    q = `Tap ${ans}`; opts = arrs;
+  }
+
+  getEl('taskText').innerHTML = q; currentAns = ans;
+  const shuffled = opts.sort(() => Math.random() - 0.5);
+
+  [1,2,3,4].forEach((n, i) => {
+    const b = getEl('opt'+n);
+    if(shuffled[i]) { b.classList.remove('hidden'); b.innerHTML = shuffled[i]; b.onclick = () => check(shuffled[i]); }
+    else b.classList.add('hidden');
+  });
+  startTimer();
+}
+
+function startTimer() {
+  clearInterval(timer); taskStart = Date.now();
+  timer = setInterval(() => {
+    let p = 1 - (Date.now() - taskStart) / 3000;
+    getEl('progressBar').style.width = (p*100) + "%";
+    if(p <= 0) { clearInterval(timer); fail(); }
+  }, 20);
+}
+
+function check(sel) {
+  clearInterval(timer);
+  if(sel == currentAns) {
+    if(mode === "solo") { p1Score += 10; getEl('soloStats').textContent = `Score: ${p1Score}`; nextTask(); }
+    else if(mode === "arena") {
+      p1Score += 10; p1Streak++;
+      if(p1Streak >= 5) { getEl('p1Bar').parentElement.classList.add('streak-active'); getEl('taskText').classList.add('sabotage-glitch'); }
+      if(Math.random() > 0.4) p2Score += 10;
+      updateArenaUI();
+    } else { // Friend Mode (Simplified same-screen race)
+       p1Score += 10; nextTask();
+    }
+  } else fail();
+}
+
+function updateArenaUI() {
+  getEl('p1Bar').style.width = (p1Score/WIN_TARGET*100) + "%";
+  getEl('p2Bar').style.width = (p2Score/WIN_TARGET*100) + "%";
+  if(p1Score >= WIN_TARGET || p2Score >= WIN_TARGET) endMatch(p1Score >= WIN_TARGET);
+  else nextTask();
+}
+
+function fail() {
+  getEl('gameScreen').classList.add('shake');
+  p1Streak = 0; getEl('p1Bar').parentElement.classList.remove('streak-active');
+  if(mode === "solo") setTimeout(endSolo, 500);
+  else if(mode === "arena") { 
+    getEl('optionsBox').style.pointerEvents = "none";
+    setTimeout(() => { getEl('optionsBox').style.pointerEvents = "auto"; nextTask(); }, 1000);
+  } else nextTask();
+}
+
+// --- ENDINGS ---
+function endSolo() {
+  show('winnerScreen');
+  if(brainPoints < 1000) { brainPoints += p1Score; localStorage.setItem('brainPoints', brainPoints); }
+  const r = getRank(brainPoints);
+  getEl('rankLogo').src = r.file;
+  getEl('winMsg').textContent = r.name;
+  getEl('winStats').innerHTML = `Score: ${p1Score}<br>Total BP: ${brainPoints}`;
+}
+
+function endMatch(won) {
+  show('winnerScreen');
+  if(won) { brainPoints += 25; getEl('winMsg').textContent = "VICTORY"; }
+  else { brainPoints = Math.max(1000, brainPoints - 15); getEl('winMsg').textContent = "DEFEAT"; }
+  localStorage.setItem('brainPoints', brainPoints);
+  const r = getRank(brainPoints);
+  getEl('rankLogo').src = r.file;
+  getEl('winStats').textContent = `BP Adjusted: ${won?'+25':'-15'}`;
+}
+
+// --- LEADERBOARD ---
+getEl('leadBtn').onclick = () => {
+  show('leaderboardScreen');
+  const filters = ["GLOBAL", ...ranks.map(r => r.name)];
+  getEl('rankFilters').innerHTML = filters.map(f => `<button class="filter-btn" onclick="loadLead('${f}')">${f}</button>`).join('');
+  loadLead('GLOBAL');
+};
+
+function loadLead(f) {
+  const list = getEl('leaderboardList');
+  list.innerHTML = `<div class="leader-item"><span>1. YOU</span><span>${brainPoints} BP</span></div>`;
+}
+
+</script>
+</body>
+</html>
+
